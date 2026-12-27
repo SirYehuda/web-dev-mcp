@@ -16,10 +16,13 @@ import { transform as esbuildTransform } from "esbuild";
 import { Linter } from "eslint";
 import { validate as cssValidate } from "csstree-validator";
 import { writeFile, mkdir } from "node:fs/promises";
+import { mkdtempSync, writeFileSync, rmSync } from "node:fs";
+import { spawnSync } from "node:child_process";
+import os from "node:os";
 import path_ from "node:path";
 import { Resvg } from "@resvg/resvg-js";
 
-const server = new McpServer({ name: "web-dev-mcp", version: "1.2.0" });
+const server = new McpServer({ name: "web-dev-mcp", version: "1.3.0" });
 
 const text = (s) => ({ content: [{ type: "text", text: s }] });
 const fail = (s) => ({ content: [{ type: "text", text: s }], isError: true });
@@ -396,9 +399,10 @@ server.tool(
     gradient: z.boolean().optional().describe("Use a gradient mark instead of a solid one (default false)"),
     background: z.enum(["dark", "light", "transparent"]).optional(),
     sizes: z.array(z.number().int().min(16).max(2048)).optional().describe("PNG sizes to render for icon kind (default 256, 512)"),
+    exports: z.array(z.enum(["ico", "icns"])).optional().describe("Extra icon exports: ico (favicon) and/or icns (macOS app icon)"),
     path: z.string().optional().describe("File path for the SVG; PNGs are written next to it as <name>-<size>.png")
   },
-  async ({ text: name, subtitle, kind, shape, style, primary, secondary, background, gradient, sizes, path }) => {
+  async ({ text: name, subtitle, kind, shape, style, primary, secondary, background, gradient, sizes, exports, path }) => {
     try {
       const k = kind || "icon";
       const sh = shape || "rounded", st = style || "horizontal", bg = background || "dark";
@@ -475,6 +479,41 @@ ${subEl}
             const out = `${base}-${size}.png`;
             await writeFile(out, png);
             saved += `Saved PNG ${size}px to ${out}\n`;
+          }
+          for (const fmt of exports || []) {
+            if (fmt === "ico") {
+              const icoSizes = [16, 32, 48, 64];
+              const frames = icoSizes.map((sz) => new Resvg(svg, { fitTo: { mode: "width", value: sz } }).render().asPng());
+              const header = Buffer.alloc(6);
+              header.writeUInt16LE(0, 0); header.writeUInt16LE(1, 2); header.writeUInt16LE(frames.length, 4);
+              const entries = []; let offset = 6 + 16 * frames.length;
+              frames.forEach((buf, i) => {
+                const e = Buffer.alloc(16);
+                e.writeUInt8(icoSizes[i] >= 256 ? 0 : icoSizes[i], 0);
+                e.writeUInt8(icoSizes[i] >= 256 ? 0 : icoSizes[i], 1);
+                e.writeUInt8(0, 2); e.writeUInt8(0, 3);
+                e.writeUInt16LE(1, 4); e.writeUInt16LE(32, 6);
+                e.writeUInt32LE(buf.length, 8); e.writeUInt32LE(offset, 12);
+                entries.push(e); offset += buf.length;
+              });
+              const icoPath = `${base}.ico`;
+              await writeFile(icoPath, Buffer.concat([header, ...entries, ...frames]));
+              saved += `Saved favicon to ${icoPath}\n`;
+            } else if (fmt === "icns") {
+              if (process.platform !== "darwin") { saved += "icns export needs macOS (iconutil) — skipped\n"; continue; }
+              const tmp = mkdtempSync(path_.join(os.tmpdir(), "atomic-icns-"));
+              const setDir = path_.join(tmp, "icon.iconset");
+              await mkdir(setDir, { recursive: true });
+              const map = { "icon_16x16.png": 16, "icon_16x16@2x.png": 32, "icon_32x32.png": 32, "icon_32x32@2x.png": 64, "icon_128x128.png": 128, "icon_128x128@2x.png": 256, "icon_256x256.png": 256, "icon_256x256@2x.png": 512, "icon_512x512.png": 512, "icon_512x512@2x.png": 1024 };
+              for (const [fn, sz] of Object.entries(map)) {
+                writeFileSync(path_.join(setDir, fn), new Resvg(svg, { fitTo: { mode: "width", value: sz } }).render().asPng());
+              }
+              const icnsPath = `${base}.icns`;
+              const r = spawnSync("iconutil", ["-c", "icns", setDir, "-o", icnsPath]);
+              if (r.status === 0) saved += `Saved macOS icon to ${icnsPath}\n`;
+              else saved += `iconutil failed: ${r.stderr?.toString().trim() || "unknown"}\n`;
+              rmSync(tmp, { recursive: true, force: true });
+            }
           }
         }
       }
@@ -691,11 +730,86 @@ reset();
 `);
 }
 
+
+function game2048(w, h) {
+  return gameShell("2048", "#board{display:grid;grid-template-columns:repeat(4,1fr);gap:8px;width:" + Math.min(440, w) + "px;background:#181a22;padding:8px;border-radius:14px}#board div{aspect-ratio:1;border-radius:8px;display:flex;align-items:center;justify-content:center;font-weight:700;font-size:24px;background:#22252f;color:#e5e7eb}",
+  '<div id="board"></div><div class="hint">Arrows / WASD to merge · Space restarts</div>', `
+const boardEl = document.getElementById('board');
+let g, score, over, won;
+function reset() { g = Array.from({length:4},()=>Array(4).fill(0)); score = 0; over = false; won = false; add(); add(); draw(); }
+function add() { const empty=[]; for(let r=0;r<4;r++)for(let c=0;c<4;c++)if(!g[r][c])empty.push([r,c]); if(!empty.length)return; const [r,c]=empty[Math.floor(Math.random()*empty.length)]; g[r][c]=Math.random()<.9?2:4; }
+function slide(row) { let a=row.filter(v=>v), out=[]; for(let i=0;i<a.length;i++){ if(a[i]===a[i+1]){ out.push(a[i]*2); score+=a[i]*2; if(a[i]*2===2048)won=true; i++; } else out.push(a[i]); } while(out.length<4)out.push(0); return out; }
+function move(dir) {
+  if(over)return; const before=JSON.stringify(g);
+  for(let i=0;i<4;i++){ let line=[]; for(let j=0;j<4;j++){ if(dir==='left')line.push(g[i][j]); if(dir==='right')line.push(g[i][3-j]); if(dir==='up')line.push(g[j][i]); if(dir==='down')line.push(g[3-j][i]); }
+    line=slide(line); for(let j=0;j<4;j++){ if(dir==='left')g[i][j]=line[j]; if(dir==='right')g[i][3-j]=line[j]; if(dir==='up')g[j][i]=line[j]; if(dir==='down')g[3-j][i]=line[j]; } }
+  if(JSON.stringify(g)!==before){ add(); }
+  if(!canMove())over=true; draw();
+}
+function canMove(){ for(let r=0;r<4;r++)for(let c=0;c<4;c++){ if(!g[r][c])return true; if(c<3&&g[r][c]===g[r][c+1])return true; if(r<3&&g[r][c]===g[r+1][c])return true; } return false; }
+const colors = {0:'#22252f',2:'#2c3040',4:'#3a3f55',8:'#5d6b9e',16:'#7a86c4',32:'#9aa6e0',64:'#c3b7e8',128:'#d8b4fe',256:'#f0abfc',512:'#f9a8d4',1024:'#fca5a5',2048:'#fcd34d'};
+function draw() {
+  boardEl.innerHTML = '';
+  for(let r=0;r<4;r++)for(let c=0;c<4;c++){ const d=document.createElement('div'); const v=g[r][c]; d.textContent=v||''; d.style.background=colors[v]||'#fcd34d'; if(v>4)d.style.color='#14161a'; boardEl.appendChild(d); }
+  document.title = over ? (won ? 'You win!' : 'Game over') + ' — 2048' : 'Score ' + score + ' — 2048';
+}
+addEventListener('keydown', e => { const k=e.key.toLowerCase(); if(e.code==='Space'){ e.preventDefault(); reset(); return; } if(['arrowleft','a'].includes(k))move('left'); if(['arrowright','d'].includes(k))move('right'); if(['arrowup','w'].includes(k))move('up'); if(['arrowdown','s'].includes(k))move('down'); });
+reset();
+`);
+}
+function flappyGame(w, h) {
+  return gameShell("Flappy", "", `<canvas id="c" width="${w}" height="${h}"></canvas><div class="hint">Space / click to flap · Space restarts</div>`, `
+const c=document.getElementById('c'), x=c.getContext('2d');
+let bird, pipes, score, best=0, over, tick, last, started;
+function reset(){ bird={x:110,y:c.height/2,vy:0,r:15}; pipes=[]; score=0; over=false; tick=0; last=performance.now(); started=false; }
+function flap(){ if(over){ reset(); return; } started=true; bird.vy=-7.2; }
+function spawn(){ const gap=150, top=50+Math.random()*(c.height-gap-100); pipes.push({x:c.width,top,h:gap,passed:false}); }
+function step(){
+  if(over)return;
+  if(!started){ bird.y = c.height/2 + Math.sin(tick/18)*10; tick++; return; }
+  tick++; bird.vy += 0.42; bird.y += bird.vy;
+  if(tick%80===0) spawn();
+  for(const p of pipes){ p.x -= 3; if(!p.passed && p.x < bird.x){ p.passed=true; score++; } if(bird.x+bird.r>p.x && bird.x-bird.r<p.x+62 && (bird.y-bird.r<p.top || bird.y+bird.r>p.top+p.h)){ over=true; } }
+  pipes=pipes.filter(p=>p.x>-80);
+  if(bird.y+bird.r>c.height-40 || bird.y-bird.r<0){ over=true; }
+  if(over) best=Math.max(best,score);
+}
+function draw(){
+  x.fillStyle='#14151b'; x.fillRect(0,0,c.width,c.height);
+  x.fillStyle='#1f2733'; x.fillRect(0,c.height-40,c.width,40);
+  for(const p of pipes){ x.fillStyle='#8FB3C7'; x.fillRect(p.x,0,62,p.top); x.fillRect(p.x,p.top+p.h,62,c.height-p.top-p.h); }
+  x.fillStyle='#9C93D9'; x.beginPath(); x.arc(bird.x,bird.y,bird.r,0,Math.PI*2); x.fill();
+  x.fillStyle='#fff'; x.font='bold 20px -apple-system, sans-serif'; x.fillText('Score '+score, 16, 30);
+  if(!started){ x.textAlign='center'; x.font='16px -apple-system, sans-serif'; x.fillStyle='rgba(255,255,255,.7)'; x.fillText('Press Space or click to start', c.width/2, c.height/2-60); x.textAlign='left'; }
+  if(over){ x.fillStyle='rgba(14,15,19,.72)'; x.fillRect(0,0,c.width,c.height); x.fillStyle='#fff'; x.textAlign='center'; x.font='bold 30px -apple-system, sans-serif'; x.fillText('Game Over', c.width/2, c.height/2-10); x.font='16px -apple-system, sans-serif'; x.fillText('Score '+score+' — best '+best, c.width/2, c.height/2+22); x.textAlign='left'; }
+}
+function loop(ts){ if(ts-last>16){ step(); draw(); last=ts; } requestAnimationFrame(loop); }
+addEventListener('keydown', e=>{ if(e.code==='Space'){ e.preventDefault(); flap(); } });
+c.addEventListener('mousedown', e=>{ e.preventDefault(); flap(); });
+reset(); requestAnimationFrame(loop);
+`);
+}
+function ticTacToe(w, h) {
+  return gameShell("Tic-Tac-Toe", "#board{display:grid;grid-template-columns:repeat(3,1fr);gap:8px;width:" + Math.min(360, w) + "px}#board button{aspect-ratio:1;border-radius:12px;border:1px solid rgba(255,255,255,.12);background:#181a22;color:#f4f5f8;font-size:56px;font-weight:700;cursor:pointer}#board button:disabled{cursor:default}#status{font-size:14px;color:rgba(255,255,255,.6)}",
+  '<div id="status">Your turn — X</div><div id="board"></div>', `
+const board = document.getElementById('board'), statusEl = document.getElementById('status');
+let cells, over;
+const wins=[[0,1,2],[3,4,5],[6,7,8],[0,3,6],[1,4,7],[2,5,8],[0,4,8],[2,4,6]];
+function reset(){ cells=Array(9).fill(''); over=false; render(); statusEl.textContent='Your turn — X'; }
+function winner(b){ for(const [a,c,d] of wins){ if(b[a]&&b[a]===b[c]&&b[a]===b[d])return b[a]; } return b.every(v=>v)?'draw':''; }
+function render(){ board.innerHTML=''; cells.forEach((v,i)=>{ const btn=document.createElement('button'); btn.textContent=v; btn.disabled=Boolean(v)||over; btn.onclick=()=>play(i); board.appendChild(btn); }); }
+function play(i){ if(over||cells[i])return; cells[i]='X'; check(); if(over)return; statusEl.textContent='CPU thinking…'; setTimeout(()=>{ const empty=cells.map((v,j)=>v?null:j).filter(j=>j!==null); if(!empty.length)return; let move=empty[Math.floor(Math.random()*empty.length)]; for(const j of empty){ const t=[...cells]; t[j]='O'; if(winner(t)==='O'){ move=j; break; } } cells[move]='O'; check(); }, 220); }
+function check(){ const r=winner(cells); if(r==='X'){ over=true; statusEl.textContent='You win! Press Space'; } else if(r==='O'){ over=true; statusEl.textContent='CPU wins — press Space'; } else if(r==='draw'){ over=true; statusEl.textContent='Draw — press Space'; } else { statusEl.textContent='Your turn — X'; } render(); }
+addEventListener('keydown', e=>{ if(e.code==='Space'){ e.preventDefault(); reset(); } });
+reset();
+`);
+}
+
 server.tool(
   "make_game",
   "Generate a complete, playable single-file HTML5 game (snake, breakout, pong or memory). Optionally writes it to a file.",
   {
-    game: z.enum(["snake", "breakout", "pong", "memory"]).describe("Game template"),
+    game: z.enum(["snake", "breakout", "pong", "memory", "2048", "flappy", "tictactoe"]).describe("Game template"),
     width: z.number().int().min(200).max(1400).optional(),
     height: z.number().int().min(200).max(1200).optional(),
     path: z.string().optional().describe("Optional file path to save the HTML file")
@@ -707,7 +821,10 @@ server.tool(
       if (game === "snake") html = snakeGame(w, h);
       else if (game === "breakout") html = breakoutGame(w, h);
       else if (game === "pong") html = pongGame(w, h);
-      else html = memoryGame(w, h);
+      else if (game === "memory") html = memoryGame(w, h);
+      else if (game === "2048") html = game2048(w, h);
+      else if (game === "flappy") html = flappyGame(w, h);
+      else html = ticTacToe(w, h);
       if (path) await writeFile(path, html, "utf8");
       return text((path ? `Saved game to ${path}\n\n` : "") + html);
     } catch (e) { return fail(`Game error: ${e.message}`); }

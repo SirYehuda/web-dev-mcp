@@ -1,6 +1,9 @@
 import { Client } from "@modelcontextprotocol/sdk/client/index.js";
 import { StdioClientTransport } from "@modelcontextprotocol/sdk/client/stdio.js";
 import assert from "node:assert";
+import { mkdtempSync, rmSync, existsSync, statSync } from "node:fs";
+import os from "node:os";
+import path from "node:path";
 
 const t = new StdioClientTransport({ command: "node", args: ["src/index.js"] });
 const c = new Client({ name: "smoke", version: "1.0.0" });
@@ -51,11 +54,17 @@ assert.match(logo, /^<svg xmlns/); assert.match(logo, /Pixel Forge/); assert.doe
 const logoBadge = await call("make_icons", { text: "Arcade", kind: "logo", style: "badge", background: "light", shape: "rounded", gradient: true });
 assert.match(logoBadge, /linearGradient/);
 assert.match(logoBadge, /Arcade/); assert.match(logoBadge, /#F4F4F2/);
-for (const game of ["snake", "breakout", "pong", "memory"]) {
+for (const game of ["snake", "breakout", "pong", "memory", "2048", "flappy", "tictactoe"]) {
   const html = await call("make_game", { game, width: 480, height: 480 });
-  assert.match(html, /^<!DOCTYPE html>/); assert.match(html, /<canvas|<div id="board"/); assert.match(html, /requestAnimationFrame|onclick/);
+  assert.match(html, /^<!DOCTYPE html>/); assert.match(html, /<canvas|<div id="board"/); assert.match(html, /requestAnimationFrame|onclick|addEventListener/);
   const script = html.split("<script>")[1].split("</script>")[0];
   new Function(script);
 }
+const tmp = mkdtempSync(path.join(os.tmpdir(), "webdevmcp-"));
+const out = await call("make_icons", { text: "Fav", kind: "icon", sizes: [64], exports: ["ico", "icns"], path: path.join(tmp, "fav.svg") });
+assert.match(out, /Saved favicon/); assert.match(out, /Saved macOS icon/);
+assert.ok(existsSync(path.join(tmp, "fav.ico"))); assert.ok(existsSync(path.join(tmp, "fav.icns")));
+assert.ok(statSync(path.join(tmp, "fav.ico")).size > 100); assert.ok(statSync(path.join(tmp, "fav.icns")).size > 1000);
+rmSync(tmp, { recursive: true, force: true });
 console.log("all 15 tools OK");
 await c.close();
