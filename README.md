@@ -19,7 +19,7 @@ A small MCP server for HTML, CSS and JavaScript work. Runs locally over stdio.
 | `transform_js` | Transform TypeScript/JSX/modern JS with esbuild (target, minify) |
 | `find_bugs` | Detect bugs in HTML/CSS/JS (html-validate, csstree, ESLint) with auto language detection |
 | `fix_bugs` | Auto-fix safe bugs (JS lint fixes, missing doctype/lang/img alt, CSS normalization) and report what remains |
-| `make_icons` | Make square monogram icons (SVG + PNG sizes + optional .ico / .icns exports) or wordmark logos |
+| `make_icons` | Icons & logos: monogram or glyph marks (bolt, star, heart, leaf, rocket, code, atom, gamepad), PNG sizes, .ico/.icns exports, and `preset: web` bundles (favicon, apple-touch-icon, 192/512, webmanifest) |
 | `make_game` | Generate a complete single-file HTML5 game: snake, breakout, pong, memory, 2048, flappy, tictactoe |
 
 ## Install & run

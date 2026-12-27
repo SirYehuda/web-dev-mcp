@@ -49,7 +49,9 @@ const autoLang = await call("find_bugs", { code: "const a = 1; a == 2;", languag
 assert.match(autoLang, /eqeqeq/);
 const icon = await call("make_icons", { text: "Pixel Forge", kind: "icon" });
 assert.match(icon, /^<svg xmlns/); assert.match(icon, /viewBox="0 0 512 512"/); assert.match(icon, />P</);
-const logo = await call("make_icons", { text: "Pixel Forge", subtitle: "Make games", kind: "logo", shape: "hexagon", style: "horizontal" });
+const glyphIcon = await call("make_icons", { text: "Zap", kind: "icon", glyph: "bolt" });
+assert.match(glyphIcon, /polygon points="10,-62/);
+const logo = await call("make_icons", { text: "Pixel Forge", subtitle: "Make games", kind: "logo", shape: "hexagon", style: "horizontal", glyph: "rocket" });
 assert.match(logo, /^<svg xmlns/); assert.match(logo, /Pixel Forge/); assert.doesNotMatch(logo, /linearGradient/);
 const logoBadge = await call("make_icons", { text: "Arcade", kind: "logo", style: "badge", background: "light", shape: "rounded", gradient: true });
 assert.match(logoBadge, /linearGradient/);
@@ -65,6 +67,11 @@ const out = await call("make_icons", { text: "Fav", kind: "icon", sizes: [64], e
 assert.match(out, /Saved favicon/); assert.match(out, /Saved macOS icon/);
 assert.ok(existsSync(path.join(tmp, "fav.ico"))); assert.ok(existsSync(path.join(tmp, "fav.icns")));
 assert.ok(statSync(path.join(tmp, "fav.ico")).size > 100); assert.ok(statSync(path.join(tmp, "fav.icns")).size > 1000);
+const webDir = mkdtempSync(path.join(os.tmpdir(), "webpreset-"));
+const webOut = await call("make_icons", { text: "Site", kind: "icon", glyph: "code", preset: "web", path: path.join(webDir, "site.svg") });
+for (const f of ["favicon.ico", "apple-touch-icon.png", "icon-192.png", "icon-512.png", "site.webmanifest"]) assert.ok(existsSync(path.join(webDir, f)), "missing " + f);
+assert.match(webOut, /Saved site.webmanifest/);
+rmSync(webDir, { recursive: true, force: true });
 rmSync(tmp, { recursive: true, force: true });
 console.log("all 15 tools OK");
 await c.close();

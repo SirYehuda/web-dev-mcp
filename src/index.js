@@ -22,7 +22,7 @@ import os from "node:os";
 import path_ from "node:path";
 import { Resvg } from "@resvg/resvg-js";
 
-const server = new McpServer({ name: "web-dev-mcp", version: "1.3.0" });
+const server = new McpServer({ name: "web-dev-mcp", version: "1.4.0" });
 
 const text = (s) => ({ content: [{ type: "text", text: s }] });
 const fail = (s) => ({ content: [{ type: "text", text: s }], isError: true });
@@ -398,11 +398,13 @@ server.tool(
     secondary: z.string().optional().describe("Second colour, only used when gradient=true"),
     gradient: z.boolean().optional().describe("Use a gradient mark instead of a solid one (default false)"),
     background: z.enum(["dark", "light", "transparent"]).optional(),
+    glyph: z.enum(["monogram", "bolt", "star", "heart", "leaf", "rocket", "code", "atom", "gamepad"]).optional().describe("Mark artwork: monogram (default) or a built-in glyph"),
+    preset: z.enum(["app", "web"]).optional().describe("When saving: app = SVG + PNG sizes; web = favicon.ico, apple-touch-icon, 192/512 icons and webmanifest"),
     sizes: z.array(z.number().int().min(16).max(2048)).optional().describe("PNG sizes to render for icon kind (default 256, 512)"),
     exports: z.array(z.enum(["ico", "icns"])).optional().describe("Extra icon exports: ico (favicon) and/or icns (macOS app icon)"),
     path: z.string().optional().describe("File path for the SVG; PNGs are written next to it as <name>-<size>.png")
   },
-  async ({ text: name, subtitle, kind, shape, style, primary, secondary, background, gradient, sizes, exports, path }) => {
+  async ({ text: name, subtitle, kind, shape, style, primary, secondary, background, gradient, glyph, preset, sizes, exports, path }) => {
     try {
       const k = kind || "icon";
       const sh = shape || "rounded", st = style || "horizontal", bg = background || "dark";
@@ -433,6 +435,29 @@ server.tool(
         : "";
       const fill = gradient ? "url(#g)" : p;
       const markInkFinal = gradient ? "#FFFFFF" : markInk;
+      const glyphName = glyph || "monogram";
+      const starPts = Array.from({ length: 10 }, (_, i) => {
+        const a = -Math.PI / 2 + i * Math.PI / 5;
+        const rad = i % 2 === 0 ? 58 : 25;
+        return `${(Math.cos(a) * rad).toFixed(1)},${(Math.sin(a) * rad).toFixed(1)}`;
+      }).join(" ");
+      const glyphArt = ({
+        bolt: `<polygon points="10,-62 -32,6 -6,6 -12,62 32,-10 6,-10"/>`,
+        star: `<polygon points="${starPts}"/>`,
+        heart: `<path d="M0 52 C-70 8 -62 -44 -24 -44 C-8 -44 0 -32 0 -22 C0 -32 8 -44 24 -44 C62 -44 70 8 0 52 Z"/>`,
+        leaf: `<path d="M-46 42 C-50 -10 -6 -50 52 -50 C54 8 18 50 -46 42 Z"/><path d="M-40 36 L22 -26" stroke="${fill}" stroke-width="8" stroke-linecap="round" fill="none"/>`,
+        rocket: `<path d="M0 -60 C34 -34 40 6 24 36 L10 30 L0 52 L-10 30 L-24 36 C-40 6 -34 -34 0 -60 Z"/><circle cx="0" cy="-8" r="12" fill="${fill}"/><path d="M-14 28 q14 26 28 0" fill="none" stroke="${fill}" stroke-width="7" stroke-linecap="round"/>`,
+        code: `<path d="M-28 -22 L-54 0 L-28 22 M28 -22 L54 0 L28 22 M10 -34 L-10 34" fill="none" stroke="${markInkFinal}" stroke-width="12" stroke-linecap="round" stroke-linejoin="round"/>`,
+        atom: `<g fill="none" stroke="${markInkFinal}" stroke-width="7"><ellipse rx="58" ry="22"/><ellipse rx="58" ry="22" transform="rotate(60)"/><ellipse rx="58" ry="22" transform="rotate(120)"/></g><circle r="11" fill="${markInkFinal}"/>`,
+        gamepad: `<path d="M-72 -20 h144 c20 0 32 14 36 32 l8 32 c4 18 -10 32 -26 24 c-10 -5 -16 -12 -22 -22 l-8 -12 h-124 l-8 12 c-6 10 -12 17 -22 22 c-16 8 -30 -6 -26 -24 l8 -32 c4 -18 16 -32 36 -32 z"/><rect x="-46" y="-14" width="12" height="36" rx="4" fill="${fill}"/><rect x="-58" y="-2" width="36" height="12" rx="4" fill="${fill}"/><circle cx="34" cy="-6" r="7" fill="${fill}"/><circle cx="50" cy="8" r="7" fill="${fill}"/>`
+      })[glyphName];
+      const markArt = (r) => {
+        const base = `<g transform="scale(${r / 100})">`;
+        if (glyphName === "monogram" || !glyphArt) {
+          return `<text x="0" y="${r * 0.36}" text-anchor="middle" font-family="-apple-system,BlinkMacSystemFont,'Segoe UI',sans-serif" font-size="${r * 1.02}" font-weight="700" fill="${markInkFinal}">${esc(initial)}</text>`;
+        }
+        return `${base}${glyphArt}</g>`;
+      };
       let svg, W, H;
       if (k === "icon") {
         W = H = 512;
@@ -441,8 +466,7 @@ server.tool(
         svg = `<svg xmlns="http://www.w3.org/2000/svg" width="512" height="512" viewBox="0 0 512 512">
 ${defs}
 ${bgRect}
-<g transform="translate(256 256)" fill="${fill}">${iconPath(r)}</g>
-<text x="256" y="${256 + r * 0.36}" text-anchor="middle" font-family="-apple-system,BlinkMacSystemFont,'Segoe UI',sans-serif" font-size="${r * 1.02}" font-weight="700" fill="${markInkFinal}">${esc(initial)}</text>
+<g transform="translate(256 256)"><g fill="${fill}">${iconPath(r)}</g><g transform="translate(0 0)" fill="${markInkFinal}">${markArt(r)}</g></g>
 </svg>`;
       } else {
         W = st === "stacked" || st === "badge" ? 420 : 640;
@@ -459,8 +483,7 @@ ${bgRect}
         svg = `<svg xmlns="http://www.w3.org/2000/svg" width="${W}" height="${H}" viewBox="0 0 ${W} ${H}">
 ${defs}
 ${bgRect}
-<g transform="translate(${cx} ${cy})" fill="${fill}">${iconPath(r)}</g>
-<text x="${cx}" y="${cy + r * 0.36}" text-anchor="middle" font-family="-apple-system,BlinkMacSystemFont,'Segoe UI',sans-serif" font-size="${r * 1.02}" font-weight="700" fill="${markInkFinal}">${esc(initial)}</text>
+<g transform="translate(${cx} ${cy})"><g fill="${fill}">${iconPath(r)}</g><g fill="${markInkFinal}">${markArt(r)}</g></g>
 <text x="${textX}" y="${textY}" text-anchor="${anchor}" font-family="-apple-system,BlinkMacSystemFont,'Segoe UI',sans-serif" font-size="${fs}" font-weight="700" letter-spacing="-1.5" fill="${ink}">${esc(name)}</text>
 ${subEl}
 </svg>`;
@@ -515,6 +538,34 @@ ${subEl}
               rmSync(tmp, { recursive: true, force: true });
             }
           }
+        }
+        if (preset === "web") {
+          const base = svgPath.replace(/\.svg$/i, "");
+          const dir = path_.dirname(svgPath);
+          const webSizes = [["apple-touch-icon", 180], ["icon-192", 192], ["icon-512", 512]];
+          for (const [nm, sz] of webSizes) {
+            const png = new Resvg(svg, { fitTo: { mode: "width", value: sz } }).render().asPng();
+            await writeFile(path_.join(dir, `${nm}.png`), png);
+            saved += `Saved ${nm}.png\n`;
+          }
+          const icoSizes = [16, 32, 48, 64];
+          const frames = icoSizes.map((sz) => new Resvg(svg, { fitTo: { mode: "width", value: sz } }).render().asPng());
+          const header = Buffer.alloc(6); header.writeUInt16LE(0, 0); header.writeUInt16LE(1, 2); header.writeUInt16LE(frames.length, 4);
+          const entries = []; let offset = 6 + 16 * frames.length;
+          frames.forEach((buf, i) => {
+            const e = Buffer.alloc(16);
+            e.writeUInt8(icoSizes[i] >= 256 ? 0 : icoSizes[i], 0); e.writeUInt8(icoSizes[i] >= 256 ? 0 : icoSizes[i], 1);
+            e.writeUInt8(0, 2); e.writeUInt8(0, 3); e.writeUInt16LE(1, 4); e.writeUInt16LE(32, 6);
+            e.writeUInt32LE(buf.length, 8); e.writeUInt32LE(offset, 12); entries.push(e); offset += buf.length;
+          });
+          await writeFile(path_.join(dir, "favicon.ico"), Buffer.concat([header, ...entries, ...frames]));
+          saved += `Saved favicon.ico\n`;
+          const manifest = { name, icons: [
+            { src: "icon-192.png", sizes: "192x192", type: "image/png" },
+            { src: "icon-512.png", sizes: "512x512", type: "image/png" }
+          ], theme_color: bg === "light" ? "#f4f4f2" : "#0e1014", background_color: bg === "light" ? "#f4f4f2" : "#0e1014", display: "standalone" };
+          await writeFile(path_.join(dir, "site.webmanifest"), JSON.stringify(manifest, null, 2));
+          saved += `Saved site.webmanifest\n`;
         }
       }
       return text((saved ? saved + "\n" : "") + svg);
