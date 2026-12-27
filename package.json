@@ -1,6 +1,6 @@
 {
   "name": "web-dev-mcp",
-  "version": "1.0.0",
+  "version": "1.1.0",
   "description": "MCP server with HTML, CSS and JavaScript tools: format, minify and validate.",
   "type": "module",
   "bin": {

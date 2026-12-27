@@ -9,7 +9,7 @@ const call = async (name, args) => (await c.callTool({ name, arguments: args }))
 
 const list = await c.listTools();
 console.log("tools:", list.tools.map(x => x.name).join(", "));
-assert.equal(list.tools.length, 13, "expected 13 tools");
+assert.equal(list.tools.length, 15, "expected 15 tools");
 
 assert.match(await call("format_html", { code: "<div><p>hi</p></div>" }), /<div><p>hi<\/p><\/div>/);
 assert.match(await call("format_css", { code: ".a{color:red}" }), /\.a \{\n\s+color: red;\n\}/);
@@ -44,5 +44,15 @@ const htmlFix = await call("fix_bugs", { code: "<html><body><img src='a.png'><p>
 assert.match(htmlFix, /<!DOCTYPE html>/); assert.match(htmlFix, /lang="en"/); assert.match(htmlFix, /alt=""/);
 const autoLang = await call("find_bugs", { code: "const a = 1; a == 2;", language: "auto" });
 assert.match(autoLang, /eqeqeq/);
-console.log("all 13 tools OK");
+const logo = await call("make_logo", { text: "Pixel Forge", subtitle: "Make games", shape: "hexagon", style: "horizontal" });
+assert.match(logo, /^<svg xmlns/); assert.match(logo, /Pixel Forge/); assert.match(logo, /linearGradient/);
+const logoBadge = await call("make_logo", { text: "Arcade", style: "badge", background: "light", shape: "rounded" });
+assert.match(logoBadge, /Arcade/); assert.match(logoBadge, /#F5F6FA/);
+for (const game of ["snake", "breakout", "pong", "memory"]) {
+  const html = await call("make_game", { game, width: 480, height: 480 });
+  assert.match(html, /^<!DOCTYPE html>/); assert.match(html, /<canvas|<div id="board"/); assert.match(html, /requestAnimationFrame|onclick/);
+  const script = html.split("<script>")[1].split("</script>")[0];
+  new Function(script);
+}
+console.log("all 15 tools OK");
 await c.close();

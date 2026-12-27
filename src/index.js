@@ -15,8 +15,9 @@ import TurndownService from "turndown";
 import { transform as esbuildTransform } from "esbuild";
 import { Linter } from "eslint";
 import { validate as cssValidate } from "csstree-validator";
+import { writeFile } from "node:fs/promises";
 
-const server = new McpServer({ name: "web-dev-mcp", version: "1.0.0" });
+const server = new McpServer({ name: "web-dev-mcp", version: "1.1.0" });
 
 const text = (s) => ({ content: [{ type: "text", text: s }] });
 const fail = (s) => ({ content: [{ type: "text", text: s }], isError: true });
@@ -376,6 +377,298 @@ function codeReport(code, fixed, remaining, label) {
   lines.push(code);
   return lines.join("\n");
 }
+
+// ---------- Logo & game makers ----------
+
+server.tool(
+  "make_logo",
+  "Generate a clean vector logo (SVG) from a name, shape, style and colours. Optionally writes it to a file.",
+  {
+    text: z.string().describe("Brand / game name"),
+    subtitle: z.string().optional().describe("Small tagline under the name"),
+    shape: z.enum(["hexagon", "circle", "shield", "rounded", "diamond"]).optional(),
+    style: z.enum(["horizontal", "stacked", "badge"]).optional(),
+    primary: z.string().optional().describe("Primary colour (default #7C5CFF)"),
+    secondary: z.string().optional().describe("Secondary/accent colour (default #22D3EE)"),
+    background: z.enum(["dark", "light", "transparent"]).optional(),
+    path: z.string().optional().describe("Optional file path to save the SVG")
+  },
+  async ({ text: name, subtitle, shape, style, primary, secondary, background, path }) => {
+    try {
+      const p = primary || "#7C5CFF", s = secondary || "#22D3EE";
+      const sh = shape || "hexagon", st = style || "horizontal", bg = background || "dark";
+      const W = st === "stacked" || st === "badge" ? 420 : 640;
+      const H = st === "stacked" ? 420 : st === "badge" ? 420 : 240;
+      const cx = st === "horizontal" ? 120 : W / 2;
+      const cy = st === "horizontal" ? H / 2 : 150;
+      const r = 78;
+      const fs = st === "horizontal" ? 78 : 60;
+      const esc = (x) => String(x).replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/>/g, "&gt;");
+      const points = (n, rad, rot = -Math.PI / 2) => Array.from({ length: n }, (_, i) => {
+        const a = rot + (i * 2 * Math.PI) / n;
+        return `${(Math.cos(a) * rad).toFixed(1)},${(Math.sin(a) * rad).toFixed(1)}`;
+      }).join(" ");
+      let icon = "";
+      if (sh === "hexagon") icon = `<polygon points="${points(6, r)}"/>`;
+      else if (sh === "diamond") icon = `<polygon points="${points(4, r)}"/>`;
+      else if (sh === "circle") icon = `<circle r="${r}"/>`;
+      else if (sh === "shield") icon = `<path d="M0 -${r} L${r * 0.82} -${r * 0.55} L${r * 0.7} ${r * 0.4} L0 ${r} L-${r * 0.7} ${r * 0.4} L-${r * 0.82} -${r * 0.55} Z"/>`;
+      else icon = `<rect x="-${r}" y="-${r}" width="${r * 2}" height="${r * 2}" rx="34"/>`;
+      const bgRect = bg === "transparent" ? "" : `<rect width="${W}" height="${H}" rx="36" fill="${bg === "dark" ? "#101116" : "#F5F6FA"}"/>`;
+      const ink = bg === "light" ? "#0E0F13" : "#FFFFFF";
+      const subInk = bg === "light" ? "#5b6070" : "rgba(255,255,255,0.58)";
+      const textX = st === "horizontal" ? 235 : W / 2;
+      const textY = st === "horizontal" ? H / 2 + 6 : 300;
+      const anchor = st === "horizontal" ? "start" : "middle";
+      const subEl = subtitle ? `<text x="${textX}" y="${textY + 38}" text-anchor="${anchor}" font-family="-apple-system,BlinkMacSystemFont,'Segoe UI',sans-serif" font-size="20" font-weight="500" fill="${subInk}">${esc(subtitle)}</text>` : "";
+      const svg = `<svg xmlns="http://www.w3.org/2000/svg" width="${W}" height="${H}" viewBox="0 0 ${W} ${H}">
+<defs>
+  <linearGradient id="g" x1="0" y1="0" x2="1" y2="1"><stop offset="0" stop-color="${p}"/><stop offset="1" stop-color="${s}"/></linearGradient>
+</defs>
+${bgRect}
+<g transform="translate(${cx} ${cy})" fill="url(#g)">${icon}</g>
+<g transform="translate(${cx} ${cy})" fill="${bg === "light" ? "#fff" : "#101116"}" opacity="0.92">
+  <path d="M-22 12 L0 -24 L22 12 M-14 12 L14 12" fill="none" stroke="${bg === "light" ? "#101116" : "#fff"}" stroke-width="9" stroke-linecap="round" stroke-linejoin="round"/>
+</g>
+<text x="${textX}" y="${textY}" text-anchor="${anchor}" font-family="-apple-system,BlinkMacSystemFont,'Segoe UI',sans-serif" font-size="${fs}" font-weight="800" letter-spacing="-2" fill="${ink}">${esc(name)}</text>
+${subEl}
+</svg>`;
+      if (path) await writeFile(path, svg, "utf8");
+      return text((path ? `Saved logo to ${path}\n\n` : "") + svg);
+    } catch (e) { return fail(`Logo error: ${e.message}`); }
+  }
+);
+
+const gameShell = (title, css, body, js) => `<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>${title}</title>
+<style>
+  * { box-sizing: border-box; }
+  html, body { margin: 0; height: 100%; background: #0e0f13; color: #f4f5f8; font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", sans-serif; }
+  body { display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 14px; }
+  h1 { margin: 0; font-size: 20px; letter-spacing: 0.2px; }
+  canvas { border-radius: 14px; box-shadow: 0 20px 60px rgba(0,0,0,.45); touch-action: none; display: block; }
+  .hint { color: rgba(255,255,255,.5); font-size: 13px; }
+${css}
+</style>
+</head>
+<body>
+<h1>${title}</h1>
+${body}
+<div class="hint">Press Space or click to restart</div>
+<script>
+${js}
+</script>
+</body>
+</html>`;
+
+function snakeGame(w, h) {
+  return gameShell("Snake", "", `<canvas id="c" width="${w}" height="${h}"></canvas><div class="hint">Arrows / WASD to move · Space restarts</div>`, `
+const c = document.getElementById('c'), x = c.getContext('2d');
+const cols = 24, rows = 24, cell = Math.min(c.width, c.height) / cols;
+const W = cols * cell, H = rows * cell;
+let snake, dir, nextDir, food, score, alive, timer, last;
+function reset() {
+  snake = [{x: 11, y: 12}, {x: 10, y: 12}, {x: 9, y: 12}];
+  dir = {x: 1, y: 0}; nextDir = {x: 1, y: 0}; score = 0; alive = true; last = 0;
+  food = spawn();
+  if (timer) cancelAnimationFrame(timer);
+  timer = requestAnimationFrame(loop);
+}
+function spawn() {
+  while (true) {
+    const f = {x: Math.floor(Math.random() * cols), y: Math.floor(Math.random() * rows)};
+    if (!snake.some(s => s.x === f.x && s.y === f.y)) return f;
+  }
+}
+function step() {
+  if (!alive) return;
+  dir = nextDir;
+  const head = {x: snake[0].x + dir.x, y: snake[0].y + dir.y};
+  if (head.x < 0 || head.y < 0 || head.x >= cols || head.y >= rows) { alive = false; return; }
+  if (snake.some(s => s.x === head.x && s.y === head.y)) { alive = false; return; }
+  snake.unshift(head);
+  if (head.x === food.x && head.y === food.y) { score++; food = spawn(); } else snake.pop();
+}
+function draw() {
+  x.fillStyle = '#14151b'; x.fillRect(0, 0, W, H);
+  x.strokeStyle = 'rgba(255,255,255,.04)'; x.lineWidth = 1;
+  for (let i = 0; i <= cols; i++) { x.beginPath(); x.moveTo(i * cell, 0); x.lineTo(i * cell, H); x.stroke(); x.beginPath(); x.moveTo(0, i * cell); x.lineTo(W, i * cell); x.stroke(); }
+  x.fillStyle = '#22D3EE'; x.beginPath(); x.arc((food.x + .5) * cell, (food.y + .5) * cell, cell * .34, 0, Math.PI * 2); x.fill();
+  snake.forEach((s, i) => { x.fillStyle = i === 0 ? '#7C5CFF' : 'rgba(124,92,255,.7)'; x.beginPath(); x.roundRect(s.x * cell + 2, s.y * cell + 2, cell - 4, cell - 4, 5); x.fill(); });
+  x.fillStyle = '#fff'; x.font = 'bold 18px -apple-system, sans-serif'; x.fillText('Score ' + score, 14, 28);
+  if (!alive) { x.fillStyle = 'rgba(14,15,19,.72)'; x.fillRect(0, 0, W, H); x.fillStyle = '#fff'; x.textAlign = 'center'; x.font = 'bold 32px -apple-system, sans-serif'; x.fillText('Game Over', W / 2, H / 2 - 8); x.font = '16px -apple-system, sans-serif'; x.fillText('Score ' + score + ' — press Space', W / 2, H / 2 + 26); x.textAlign = 'left'; }
+}
+function loop(ts) {
+  if (ts - last > 110) { step(); last = ts; }
+  draw(); timer = requestAnimationFrame(loop);
+}
+addEventListener('keydown', e => {
+  const k = e.key.toLowerCase();
+  if (e.code === 'Space') { e.preventDefault(); reset(); return; }
+  if (['arrowup','w'].includes(k) && dir.y === 0) nextDir = {x: 0, y: -1};
+  if (['arrowdown','s'].includes(k) && dir.y === 0) nextDir = {x: 0, y: 1};
+  if (['arrowleft','a'].includes(k) && dir.x === 0) nextDir = {x: -1, y: 0};
+  if (['arrowright','d'].includes(k) && dir.x === 0) nextDir = {x: 1, y: 0};
+});
+reset();
+`);
+}
+
+function breakoutGame(w, h) {
+  return gameShell("Breakout", "", `<canvas id="c" width="${w}" height="${h}"></canvas><div class="hint">Mouse or ← → to move · Space restarts</div>`, `
+const c = document.getElementById('c'), x = c.getContext('2d');
+let paddle, ball, bricks, score, lives, over, right, left;
+function reset() {
+  paddle = {x: c.width / 2 - 50, y: c.height - 34, w: 100, h: 12};
+  ball = {x: c.width / 2, y: c.height - 60, vx: 4.2 * (Math.random() < .5 ? -1 : 1), vy: -5, r: 7};
+  bricks = []; score = 0; lives = 3; over = false;
+  const bw = (c.width - 60) / 8;
+  for (let r = 0; r < 5; r++) for (let i = 0; i < 8; i++) bricks.push({x: 30 + i * bw, y: 40 + r * 26, w: bw - 6, h: 18, on: true, hit: 0});
+}
+function draw() {
+  x.fillStyle = '#14151b'; x.fillRect(0, 0, c.width, c.height);
+  bricks.forEach(b => { if (!b.on) return; x.fillStyle = ['#7C5CFF','#22D3EE','#F472B6','#FBBF24','#34D399'][b.hit]; x.beginPath(); x.roundRect(b.x, b.y, b.w, b.h, 4); x.fill(); });
+  x.fillStyle = '#f4f5f8'; x.beginPath(); x.roundRect(paddle.x, paddle.y, paddle.w, paddle.h, 6); x.fill();
+  x.beginPath(); x.arc(ball.x, ball.y, ball.r, 0, Math.PI * 2); x.fill();
+  x.font = 'bold 16px -apple-system, sans-serif'; x.fillText('Score ' + score + '   Lives ' + lives, 16, 26);
+  if (over) { x.fillStyle = 'rgba(14,15,19,.72)'; x.fillRect(0, 0, c.width, c.height); x.fillStyle = '#fff'; x.textAlign = 'center'; x.font = 'bold 30px -apple-system, sans-serif'; x.fillText(score >= bricks.length ? 'You Win!' : 'Game Over', c.width / 2, c.height / 2 - 6); x.font = '16px -apple-system, sans-serif'; x.fillText('Score ' + score + ' — press Space', c.width / 2, c.height / 2 + 28); x.textAlign = 'left'; }
+}
+function step() {
+  if (over) return;
+  if (left) paddle.x -= 7; if (right) paddle.x += 7;
+  paddle.x = Math.max(0, Math.min(c.width - paddle.w, paddle.x));
+  ball.x += ball.vx; ball.y += ball.vy;
+  if (ball.x < ball.r || ball.x > c.width - ball.r) ball.vx *= -1;
+  if (ball.y < ball.r) ball.vy *= -1;
+  if (ball.y > paddle.y - ball.r && ball.y < paddle.y + paddle.h && ball.x > paddle.x - ball.r && ball.x < paddle.x + paddle.w + ball.r && ball.vy > 0) {
+    const hit = (ball.x - (paddle.x + paddle.w / 2)) / (paddle.w / 2);
+    ball.vx = hit * 6.5; ball.vy = -Math.abs(ball.vy);
+  }
+  for (const b of bricks) {
+    if (!b.on) continue;
+    if (ball.x > b.x - ball.r && ball.x < b.x + b.w + ball.r && ball.y > b.y - ball.r && ball.y < b.y + b.h + ball.r) {
+      b.on = false; score++; ball.vy *= -1; break;
+    }
+  }
+  if (bricks.every(b => !b.on)) over = true;
+  if (ball.y > c.height + 20) {
+    lives--;
+    if (lives <= 0) over = true;
+    else { ball.x = c.width / 2; ball.y = c.height - 60; ball.vx = 4.2 * (Math.random() < .5 ? -1 : 1); ball.vy = -5; }
+  }
+}
+function loop() { step(); draw(); requestAnimationFrame(loop); }
+c.addEventListener('mousemove', e => { const r = c.getBoundingClientRect(); paddle.x = (e.clientX - r.left) * c.width / r.width - paddle.w / 2; });
+addEventListener('keydown', e => { if (e.key === 'ArrowLeft') left = true; if (e.key === 'ArrowRight') right = true; if (e.code === 'Space') { e.preventDefault(); reset(); } });
+addEventListener('keyup', e => { if (e.key === 'ArrowLeft') left = false; if (e.key === 'ArrowRight') right = false; });
+addEventListener('click', e => { if (e.target === c) reset(); });
+reset(); loop();
+`);
+}
+
+function pongGame(w, h) {
+  return gameShell("Pong", "", `<canvas id="c" width="${w}" height="${h}"></canvas><div class="hint">Mouse or ↑ ↓ to move · Space restarts</div>`, `
+const c = document.getElementById('c'), x = c.getContext('2d');
+let py, ay, by, bx, bvx, bvy, ps, as, up, down, over, target;
+function reset() {
+  py = c.height / 2 - 45; ay = c.height / 2 - 45; by = c.height / 2 - 45;
+  bvx = 5.2 * (Math.random() < .5 ? -1 : 1); bvy = 3.4 * (Math.random() < .5 ? -1 : 1);
+  ps = 0; as = 0; over = false; target = c.height / 2;
+}
+function step() {
+  if (over) return;
+  if (up) py -= 7; if (down) py += 7;
+  py = Math.max(0, Math.min(c.height - 90, py));
+  ay += Math.max(-5.2, Math.min(5.2, target - (ay + 45)));
+  ay = Math.max(4, Math.min(c.height - 94, ay));
+  bx += bvx; by += bvy;
+  if (by < 6 || by > c.height - 6) bvy *= -1;
+  if (bx < 34 && by > py && by < py + 90 && bvx < 0) { bvx *= -1.04; bvy += (by - py - 45) * 0.03; }
+  if (bx > c.width - 34 && by > ay && by < ay + 90 && bvx > 0) { bvx *= -1.04; bvy += (by - ay - 45) * 0.03; }
+  if (bx < 0) { as++; over = as >= 5; bx = c.width / 2; by = c.height / 2; bvx = 5; target = c.height / 2; }
+  if (bx > c.width) { ps++; over = ps >= 5; bx = c.width / 2; by = c.height / 2; bvx = -5; }
+}
+function draw() {
+  x.fillStyle = '#14151b'; x.fillRect(0, 0, c.width, c.height);
+  x.setLineDash([8, 12]); x.strokeStyle = 'rgba(255,255,255,.15)'; x.beginPath(); x.moveTo(c.width / 2, 0); x.lineTo(c.width / 2, c.height); x.stroke(); x.setLineDash([]);
+  x.fillStyle = '#7C5CFF'; x.beginPath(); x.roundRect(14, py, 12, 90, 6); x.fill();
+  x.fillStyle = '#22D3EE'; x.beginPath(); x.roundRect(c.width - 26, ay, 12, 90, 6); x.fill();
+  x.fillStyle = '#fff'; x.beginPath(); x.arc(bx, by, 7, 0, Math.PI * 2); x.fill();
+  x.font = 'bold 26px -apple-system, sans-serif'; x.fillStyle = 'rgba(255,255,255,.7)'; x.fillText(String(ps), c.width / 2 - 46, 40); x.fillText(String(as), c.width / 2 + 26, 40);
+  if (over) { x.fillStyle = 'rgba(14,15,19,.72)'; x.fillRect(0, 0, c.width, c.height); x.fillStyle = '#fff'; x.textAlign = 'center'; x.font = 'bold 30px -apple-system, sans-serif'; x.fillText(as >= 5 ? 'CPU Wins' : 'You Win!', c.width / 2, c.height / 2 - 6); x.font = '16px -apple-system, sans-serif'; x.fillText('Press Space to play again', c.width / 2, c.height / 2 + 28); x.textAlign = 'left'; }
+}
+function loop() { step(); draw(); requestAnimationFrame(loop); }
+addEventListener('keydown', e => { if (e.key === 'ArrowUp' || e.key === 'w') up = true; if (e.key === 'ArrowDown' || e.key === 's') down = true; if (e.code === 'Space') { e.preventDefault(); reset(); } });
+addEventListener('keyup', e => { if (e.key === 'ArrowUp' || e.key === 'w') up = false; if (e.key === 'ArrowDown' || e.key === 's') down = false; });
+c.addEventListener('mousemove', e => { const r = c.getBoundingClientRect(); py = (e.clientY - r.top) * c.height / r.height - 45; });
+reset(); bx = c.width / 2; by = c.height / 2; target = c.height / 2; loop();
+`);
+}
+
+function memoryGame(w, h) {
+  return gameShell("Memory", "", `<div id="board" style="display:grid;grid-template-columns:repeat(4,1fr);gap:10px;width:${Math.min(440, w)}px"></div>`, `
+const board = document.getElementById('board');
+const icons = ['🚀','🎮','👾','⚡','💎','🔥','🌙','🎯'];
+let deck, flipped, matched, moves, lock;
+function reset() {
+  deck = [...icons, ...icons].sort(() => Math.random() - .5);
+  flipped = []; matched = 0; moves = 0; lock = false;
+  board.innerHTML = '';
+  deck.forEach((ic, i) => {
+    const b = document.createElement('button');
+    b.style.cssText = 'height:96px;border-radius:14px;border:1px solid rgba(255,255,255,.12);background:#181a22;color:transparent;font-size:40px;cursor:pointer;transition:background .2s, transform .15s';
+    b.textContent = ic;
+    b.onclick = () => {
+      if (lock || b.dataset.done || flipped.some(f => f.i === i)) return;
+      b.style.background = '#2a2440'; b.style.color = '#fff'; b.style.transform = 'scale(1.04)';
+      flipped.push({i, el: b});
+      if (flipped.length === 2) {
+        moves++;
+        if (deck[flipped[0].i] === deck[flipped[1].i]) {
+          flipped.forEach(f => { f.el.dataset.done = 1; f.el.style.background = '#1d3a33'; f.el.style.color = '#fff'; });
+          matched++; flipped = [];
+          if (matched === icons.length) setTimeout(() => alert('You won in ' + moves + ' moves!'), 80);
+        } else {
+          lock = true;
+          const bad = flipped; flipped = [];
+          setTimeout(() => { bad.forEach(f => { f.el.style.background = '#181a22'; f.el.style.color = 'transparent'; f.el.style.transform = 'none'; }); lock = false; }, 620);
+        }
+      }
+    };
+    board.appendChild(b);
+  });
+}
+addEventListener('keydown', e => { if (e.code === 'Space') { e.preventDefault(); reset(); } });
+reset();
+`);
+}
+
+server.tool(
+  "make_game",
+  "Generate a complete, playable single-file HTML5 game (snake, breakout, pong or memory). Optionally writes it to a file.",
+  {
+    game: z.enum(["snake", "breakout", "pong", "memory"]).describe("Game template"),
+    width: z.number().int().min(200).max(1400).optional(),
+    height: z.number().int().min(200).max(1200).optional(),
+    path: z.string().optional().describe("Optional file path to save the HTML file")
+  },
+  async ({ game, width, height, path }) => {
+    try {
+      const w = width || 560, h = height || 560;
+      let html;
+      if (game === "snake") html = snakeGame(w, h);
+      else if (game === "breakout") html = breakoutGame(w, h);
+      else if (game === "pong") html = pongGame(w, h);
+      else html = memoryGame(w, h);
+      if (path) await writeFile(path, html, "utf8");
+      return text((path ? `Saved game to ${path}\n\n` : "") + html);
+    } catch (e) { return fail(`Game error: ${e.message}`); }
+  }
+);
 
 const transport = new StdioServerTransport();
 await server.connect(transport);
