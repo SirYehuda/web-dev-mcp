@@ -1,0 +1,48 @@
+import { Client } from "@modelcontextprotocol/sdk/client/index.js";
+import { StdioClientTransport } from "@modelcontextprotocol/sdk/client/stdio.js";
+import assert from "node:assert";
+
+const t = new StdioClientTransport({ command: "node", args: ["src/index.js"] });
+const c = new Client({ name: "smoke", version: "1.0.0" });
+await c.connect(t);
+const call = async (name, args) => (await c.callTool({ name, arguments: args })).content[0].text;
+
+const list = await c.listTools();
+console.log("tools:", list.tools.map(x => x.name).join(", "));
+assert.equal(list.tools.length, 13, "expected 13 tools");
+
+assert.match(await call("format_html", { code: "<div><p>hi</p></div>" }), /<div><p>hi<\/p><\/div>/);
+assert.match(await call("format_css", { code: ".a{color:red}" }), /\.a \{\n\s+color: red;\n\}/);
+assert.match(await call("format_js", { code: "const x={a:1}" }), /const x = \{ a: 1 \};/);
+assert.match(await call("format_js", { code: "const x: number = 1", typescript: true }), /const x: number = 1;/);
+assert.equal(await call("minify_css", { code: ".btn { color: #ff0000; margin: 0px 0px 0px 0px; }" }), ".btn{color:red;margin:0}");
+assert.match(await call("minify_js", { code: "function add(a, b) { return a + b; } console.log(add(1, 2));" }), /function add\(.,.\)\{return/);
+assert.match(await call("minify_html", { code: "<!-- c --><div>  <p>hi</p>  </div>" }), /^<div><p>hi<\/p><\/div>$/);
+assert.match(await call("validate_html", { code: "<div><span>hi</div>" }), /close-order/);
+assert.match(await call("validate_html", { code: '<!DOCTYPE html><html lang="en"><head><title>T</title></head><body><p>ok</p></body></html>' }), /Valid HTML/);
+assert.match(await call("validate_js", { code: "function oops( {" }), /Syntax error/);
+assert.match(await call("validate_js", { code: "const a = 1;" }), /Valid JavaScript/);
+
+const info = await call("inspect_html", { code: "<html lang='en'><head><title>My Page</title><meta name='description' content='desc'></head><body><h1>Hello</h1><img src='a.png'><a href='/x'>x</a></body></html>" });
+assert.match(info, /title: My Page/); assert.match(info, /images missing alt: 1/); assert.match(info, /h1: Hello/);
+
+const md = await call("html_to_markdown", { code: "<h1>Title</h1><p>Hello <strong>world</strong></p>" });
+assert.match(md, /# Title/); assert.match(md, /\*\*world\*\*/);
+
+const jsx = await call("transform_js", { code: "const el = <div className='a'>hi</div>;", loader: "jsx" });
+assert.match(jsx, /React\.createElement|jsx/);
+const ts = await call("transform_js", { code: "const n: number = 1; console.log(n);", loader: "ts" });
+assert.match(ts, /const n = 1;/);
+
+const jsBugs = await call("find_bugs", { code: "var x = 1; if (x == '1') { debugger; }", language: "js" });
+assert.match(jsBugs, /eqeqeq/); assert.match(jsBugs, /no-var/); assert.match(jsBugs, /no-debugger/);
+const jsFix = await call("fix_bugs", { code: "var x = 1; if (x == '1') { debugger; } y = 2;", language: "js" });
+assert.match(jsFix, /const x = 1/); assert.match(jsFix, /x === '1'/); assert.match(jsFix, /no-debugger/); assert.match(jsFix, /no-undef/);
+const cssBugs = await call("find_bugs", { code: "a { widht: 2px; }", language: "css" });
+assert.match(cssBugs, /widht|Unknown property/i);
+const htmlFix = await call("fix_bugs", { code: "<html><body><img src='a.png'><p>hi</p></body></html>", language: "html" });
+assert.match(htmlFix, /<!DOCTYPE html>/); assert.match(htmlFix, /lang="en"/); assert.match(htmlFix, /alt=""/);
+const autoLang = await call("find_bugs", { code: "const a = 1; a == 2;", language: "auto" });
+assert.match(autoLang, /eqeqeq/);
+console.log("all 13 tools OK");
+await c.close();

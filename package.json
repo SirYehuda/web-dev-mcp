@@ -1,0 +1,29 @@
+{
+  "name": "web-dev-mcp",
+  "version": "1.0.0",
+  "description": "MCP server with HTML, CSS and JavaScript tools: format, minify and validate.",
+  "type": "module",
+  "bin": {
+    "web-dev-mcp": "./src/index.js"
+  },
+  "main": "./src/index.js",
+  "scripts": {
+    "start": "node src/index.js",
+    "test": "node test/smoke.mjs"
+  },
+  "dependencies": {
+    "@eslint/js": "^10.0.1",
+    "@modelcontextprotocol/sdk": "^1.0.0",
+    "cheerio": "^1.2.0",
+    "clean-css": "^5.3.3",
+    "csstree-validator": "^4.0.1",
+    "esbuild": "^0.28.2",
+    "eslint": "^10.17.0",
+    "html-minifier-terser": "^7.2.0",
+    "html-validate": "^9.0.0",
+    "prettier": "^3.0.0",
+    "terser": "^5.31.0",
+    "turndown": "^7.2.5",
+    "zod": "^3.23.0"
+  }
+}
