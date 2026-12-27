@@ -1,52 +1,178 @@
 # web-dev-mcp
 
-A small MCP server for HTML, CSS and JavaScript work. Runs locally over stdio.
+<p align="center">
+  <strong>HTML, CSS &amp; JavaScript superpowers for your AI coding agent — plus instant icons, logos and playable games.</strong><br>
+  A local MCP server. No API keys, no telemetry, no network.
+</p>
 
-## Tools
+<p align="center">
+  <a href="LICENSE"><img alt="License: MIT" src="https://img.shields.io/badge/license-MIT-black"></a>
+  <a href="https://modelcontextprotocol.io"><img alt="MCP" src="https://img.shields.io/badge/MCP-compatible-6E56CF"></a>
+  <img alt="Node" src="https://img.shields.io/badge/node-%E2%89%A518-3C873A">
+  <img alt="Tools" src="https://img.shields.io/badge/tools-15-0EA5E9">
+</p>
 
-| Tool | What it does |
-| --- | --- |
-| `format_html` | Pretty-print HTML (Prettier) |
-| `format_css` | Pretty-print CSS (Prettier) |
-| `format_js` | Pretty-print JS / TypeScript (Prettier) |
-| `minify_css` | Minify CSS (clean-css) |
-| `minify_js` | Minify JS (Terser) |
-| `minify_html` | Minify HTML including inline CSS/JS |
-| `validate_html` | Validate HTML and report line/column errors (html-validate) |
-| `validate_js` | Check JS syntax without executing it |
-| `inspect_html` | Summarize title, lang, meta, headings, links, images (missing alt), scripts, stylesheets |
-| `html_to_markdown` | Convert HTML content to Markdown |
-| `transform_js` | Transform TypeScript/JSX/modern JS with esbuild (target, minify) |
-| `find_bugs` | Detect bugs in HTML/CSS/JS (html-validate, csstree, ESLint) with auto language detection |
-| `fix_bugs` | Auto-fix safe bugs (JS lint fixes, missing doctype/lang/img alt, CSS normalization) and report what remains |
-| `make_icons` | Icons & logos: monogram or glyph marks (bolt, star, heart, leaf, rocket, code, atom, gamepad), PNG sizes, .ico/.icns exports, and `preset: web` bundles (favicon, apple-touch-icon, 192/512, webmanifest) |
-| `make_game` | Generate a complete single-file HTML5 game: snake, breakout, pong, memory, 2048, flappy, tictactoe |
+---
 
-## Install & run
+## Why web-dev-mcp?
+
+- **Zero setup** — clone, `npm install`, point your MCP client at it.
+- **Real tools, not wrappers** — Prettier, ESLint, html-validate, Terser, clean-css, esbuild and csstree under the hood.
+- **Ships assets** — generate icon sets (SVG, PNG, `.ico`, `.icns`), favicon bundles and logos in one call.
+- **Makes games** — complete, playable single-file HTML5 games from one prompt.
+- **Finds & fixes bugs** — lint a snippet and auto-fix the safe issues in one pass.
+
+## Quick start
 
 ```sh
+git clone https://github.com/SirYehuda/web-dev-mcp.git
 cd web-dev-mcp
 npm install
-npm start
+npm test
 ```
 
-## MCP client config
+Or without installing a copy — run straight from GitHub:
 
-Add to your MCP client config (e.g. `~/.free-pi/agent/mcp.json`):
+```sh
+npx -y github:SirYehuda/web-dev-mcp
+```
+
+### Claude Desktop
+
+`~/Library/Application Support/Claude/claude_desktop_config.json`:
 
 ```json
 {
   "mcpServers": {
     "web-dev": {
       "command": "node",
-      "args": ["/Users/Yehud/Desktop/web-dev-mcp/src/index.js"]
+      "args": ["/absolute/path/to/web-dev-mcp/src/index.js"]
     }
   }
 }
 ```
 
-## Test
+### Cursor
+
+`.cursor/mcp.json` (or global Cursor settings):
+
+```json
+{
+  "mcpServers": {
+    "web-dev": {
+      "command": "node",
+      "args": ["/absolute/path/to/web-dev-mcp/src/index.js"]
+    }
+  }
+}
+```
+
+### Freepi
+
+`~/.free-pi/agent/mcp.json`:
+
+```json
+{
+  "mcpServers": {
+    "web-dev": {
+      "command": "node",
+      "args": ["/absolute/path/to/web-dev-mcp/src/index.js"]
+    }
+  }
+}
+```
+
+Works with any MCP client that supports stdio servers.
+
+## Tools (15)
+
+### Format &amp; minify
+
+| Tool | What it does |
+| --- | --- |
+| `format_html` | Pretty-print HTML (Prettier) |
+| `format_css` | Pretty-print CSS (Prettier) |
+| `format_js` | Pretty-print JS or TypeScript (Prettier) |
+| `minify_css` | Minify CSS (clean-css) |
+| `minify_js` | Minify JS (Terser) |
+| `minify_html` | Minify HTML including inline CSS/JS |
+| `transform_js` | Transpile JSX / TypeScript / modern JS with esbuild (target, minify) |
+
+### Validate &amp; inspect
+
+| Tool | What it does |
+| --- | --- |
+| `validate_html` | Validate HTML, report errors with line &amp; column (html-validate) |
+| `validate_js` | Check JS syntax without executing it |
+| `inspect_html` | Summarize title, lang, meta, headings, links, images (missing alt), scripts, stylesheets |
+| `html_to_markdown` | Convert HTML content to Markdown |
+
+### Find &amp; fix bugs
+
+| Tool | What it does |
+| --- | --- |
+| `find_bugs` | Detect bugs in HTML/CSS/JS with auto language detection (html-validate, csstree-validator, ESLint) |
+| `fix_bugs` | Auto-fix safe issues (JS lint fixes, missing doctype/lang/`alt`, CSS normalization) and report what remains |
+
+### Icons, logos &amp; games
+
+| Tool | What it does |
+| --- | --- |
+| `make_icons` | Icons &amp; logos: monogram or glyph marks (`bolt`, `star`, `heart`, `leaf`, `rocket`, `code`, `atom`, `gamepad`), PNG sizes, `.ico`/`.icns` exports, and `preset: web` bundles (favicon, apple-touch-icon, 192/512, webmanifest) |
+| `make_game` | Generate a complete single-file HTML5 game: `snake`, `breakout`, `pong`, `memory`, `2048`, `flappy`, `tictactoe` |
+
+## Examples
+
+**Fix a buggy snippet**
+
+```
+Use fix_bugs on:
+var x = 1; if (x == '1') { debugger; }
+```
+
+```
+Fixed 2 thing(s):
+- changed loose == / != against a literal to === / !==
+- applied ESLint autofixes (var→let/const, duplicate keys, extra semicolons, unreachable code)
+
+Remaining JavaScript issues:
+- line 1:31  error  no-debugger  Unexpected 'debugger' statement.
+```
+
+**Generate a web icon bundle**
+
+```
+Use make_icons with:
+{ "text": "Lumen", "kind": "icon", "glyph": "bolt",
+  "preset": "web", "path": "public/icon.svg" }
+```
+
+Writes `public/favicon.ico`, `apple-touch-icon.png`, `icon-192.png`,
+`icon-512.png` and `site.webmanifest` alongside the SVG.
+
+**Make a playable game**
+
+```
+Use make_game with: { "game": "2048", "path": "game/index.html" }
+```
+
+<p align="center">
+  <img src="assets/demo-game.png" alt="Snake game generated by web-dev-mcp" width="560">
+  <br><em>A game generated by <code>make_game</code>.</em>
+</p>
+
+## Development
 
 ```sh
-npm test
+npm test   # end-to-end smoke test over stdio for all 15 tools
 ```
+
+Requires Node 18+. `.icns` export uses macOS `iconutil`.
+
+## Contributing
+
+Issues and PRs are welcome. If this saves you time, a ⭐ helps other developers find it.
+
+## License
+
+[MIT](LICENSE) © SirYehuda
