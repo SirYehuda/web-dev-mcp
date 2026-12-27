@@ -45,9 +45,10 @@ assert.match(htmlFix, /<!DOCTYPE html>/); assert.match(htmlFix, /lang="en"/); as
 const autoLang = await call("find_bugs", { code: "const a = 1; a == 2;", language: "auto" });
 assert.match(autoLang, /eqeqeq/);
 const logo = await call("make_logo", { text: "Pixel Forge", subtitle: "Make games", shape: "hexagon", style: "horizontal" });
-assert.match(logo, /^<svg xmlns/); assert.match(logo, /Pixel Forge/); assert.match(logo, /linearGradient/);
-const logoBadge = await call("make_logo", { text: "Arcade", style: "badge", background: "light", shape: "rounded" });
-assert.match(logoBadge, /Arcade/); assert.match(logoBadge, /#F5F6FA/);
+assert.match(logo, /^<svg xmlns/); assert.match(logo, /Pixel Forge/); assert.doesNotMatch(logo, /linearGradient/);
+const logoBadge = await call("make_logo", { text: "Arcade", style: "badge", background: "light", shape: "rounded", gradient: true });
+assert.match(logoBadge, /linearGradient/);
+assert.match(logoBadge, /Arcade/); assert.match(logoBadge, /#F4F4F2/);
 for (const game of ["snake", "breakout", "pong", "memory"]) {
   const html = await call("make_game", { game, width: 480, height: 480 });
   assert.match(html, /^<!DOCTYPE html>/); assert.match(html, /<canvas|<div id="board"/); assert.match(html, /requestAnimationFrame|onclick/);

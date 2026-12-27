@@ -17,7 +17,7 @@ import { Linter } from "eslint";
 import { validate as cssValidate } from "csstree-validator";
 import { writeFile } from "node:fs/promises";
 
-const server = new McpServer({ name: "web-dev-mcp", version: "1.1.0" });
+const server = new McpServer({ name: "web-dev-mcp", version: "1.1.1" });
 
 const text = (s) => ({ content: [{ type: "text", text: s }] });
 const fail = (s) => ({ content: [{ type: "text", text: s }], isError: true });
@@ -386,23 +386,25 @@ server.tool(
   {
     text: z.string().describe("Brand / game name"),
     subtitle: z.string().optional().describe("Small tagline under the name"),
-    shape: z.enum(["hexagon", "circle", "shield", "rounded", "diamond"]).optional(),
+    shape: z.enum(["hexagon", "circle", "shield", "rounded", "diamond"]).optional().describe("Mark shape (default rounded)"),
     style: z.enum(["horizontal", "stacked", "badge"]).optional(),
-    primary: z.string().optional().describe("Primary colour (default #7C5CFF)"),
-    secondary: z.string().optional().describe("Secondary/accent colour (default #22D3EE)"),
+    primary: z.string().optional().describe("Mark colour (default ink/off-white)"),
+    secondary: z.string().optional().describe("Second colour, only used when gradient=true"),
+    gradient: z.boolean().optional().describe("Use a gradient mark instead of a solid one (default false)"),
     background: z.enum(["dark", "light", "transparent"]).optional(),
     path: z.string().optional().describe("Optional file path to save the SVG")
   },
-  async ({ text: name, subtitle, shape, style, primary, secondary, background, path }) => {
+  async ({ text: name, subtitle, shape, style, primary, secondary, background, gradient, path }) => {
     try {
-      const p = primary || "#7C5CFF", s = secondary || "#22D3EE";
-      const sh = shape || "hexagon", st = style || "horizontal", bg = background || "dark";
+      const sh = shape || "rounded", st = style || "horizontal", bg = background || "dark";
+      const p = primary || (bg === "dark" ? "#EDEDED" : "#14161A");
+      const s = secondary || "#8A8F98";
       const W = st === "stacked" || st === "badge" ? 420 : 640;
       const H = st === "stacked" ? 420 : st === "badge" ? 420 : 240;
       const cx = st === "horizontal" ? 120 : W / 2;
       const cy = st === "horizontal" ? H / 2 : 150;
-      const r = 78;
-      const fs = st === "horizontal" ? 78 : 60;
+      const r = sh === "rounded" ? 66 : 74;
+      const fs = st === "horizontal" ? 74 : 58;
       const esc = (x) => String(x).replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/>/g, "&gt;");
       const points = (n, rad, rot = -Math.PI / 2) => Array.from({ length: n }, (_, i) => {
         const a = rot + (i * 2 * Math.PI) / n;
@@ -413,24 +415,30 @@ server.tool(
       else if (sh === "diamond") icon = `<polygon points="${points(4, r)}"/>`;
       else if (sh === "circle") icon = `<circle r="${r}"/>`;
       else if (sh === "shield") icon = `<path d="M0 -${r} L${r * 0.82} -${r * 0.55} L${r * 0.7} ${r * 0.4} L0 ${r} L-${r * 0.7} ${r * 0.4} L-${r * 0.82} -${r * 0.55} Z"/>`;
-      else icon = `<rect x="-${r}" y="-${r}" width="${r * 2}" height="${r * 2}" rx="34"/>`;
-      const bgRect = bg === "transparent" ? "" : `<rect width="${W}" height="${H}" rx="36" fill="${bg === "dark" ? "#101116" : "#F5F6FA"}"/>`;
-      const ink = bg === "light" ? "#0E0F13" : "#FFFFFF";
-      const subInk = bg === "light" ? "#5b6070" : "rgba(255,255,255,0.58)";
-      const textX = st === "horizontal" ? 235 : W / 2;
-      const textY = st === "horizontal" ? H / 2 + 6 : 300;
+      else icon = `<rect x="-${r}" y="-${r}" width="${r * 2}" height="${r * 2}" rx="28"/>`;
+      const initial = (name.trim().match(/[A-Za-z0-9]/) || ["?"])[0].toUpperCase();
+      const hex = p.replace("#", "");
+      const lum = hex.length >= 6
+        ? (parseInt(hex.slice(0, 2), 16) * 0.299 + parseInt(hex.slice(2, 4), 16) * 0.587 + parseInt(hex.slice(4, 6), 16) * 0.114) / 255
+        : 0.5;
+      const markInk = lum > 0.58 ? "#14161A" : "#FFFFFF";
+      const bgRect = bg === "transparent" ? "" : `<rect width="${W}" height="${H}" rx="28" fill="${bg === "dark" ? "#0E1014" : "#F4F4F2"}"/>`;
+      const ink = bg === "light" ? "#14161A" : "#F5F5F4";
+      const subInk = bg === "light" ? "#6B6F76" : "rgba(245,245,244,0.55)";
+      const textX = st === "horizontal" ? 232 : W / 2;
+      const textY = st === "horizontal" ? H / 2 + 6 : 292;
       const anchor = st === "horizontal" ? "start" : "middle";
-      const subEl = subtitle ? `<text x="${textX}" y="${textY + 38}" text-anchor="${anchor}" font-family="-apple-system,BlinkMacSystemFont,'Segoe UI',sans-serif" font-size="20" font-weight="500" fill="${subInk}">${esc(subtitle)}</text>` : "";
+      const subEl = subtitle ? `<text x="${textX}" y="${textY + 36}" text-anchor="${anchor}" font-family="-apple-system,BlinkMacSystemFont,'Segoe UI',sans-serif" font-size="18" font-weight="500" fill="${subInk}">${esc(subtitle)}</text>` : "";
+      const defs = gradient
+        ? `<defs><linearGradient id="g" x1="0" y1="0" x2="1" y2="1"><stop offset="0" stop-color="${p}"/><stop offset="1" stop-color="${s}"/></linearGradient></defs>`
+        : "";
+      const fill = gradient ? "url(#g)" : p;
       const svg = `<svg xmlns="http://www.w3.org/2000/svg" width="${W}" height="${H}" viewBox="0 0 ${W} ${H}">
-<defs>
-  <linearGradient id="g" x1="0" y1="0" x2="1" y2="1"><stop offset="0" stop-color="${p}"/><stop offset="1" stop-color="${s}"/></linearGradient>
-</defs>
+${defs}
 ${bgRect}
-<g transform="translate(${cx} ${cy})" fill="url(#g)">${icon}</g>
-<g transform="translate(${cx} ${cy})" fill="${bg === "light" ? "#fff" : "#101116"}" opacity="0.92">
-  <path d="M-22 12 L0 -24 L22 12 M-14 12 L14 12" fill="none" stroke="${bg === "light" ? "#101116" : "#fff"}" stroke-width="9" stroke-linecap="round" stroke-linejoin="round"/>
-</g>
-<text x="${textX}" y="${textY}" text-anchor="${anchor}" font-family="-apple-system,BlinkMacSystemFont,'Segoe UI',sans-serif" font-size="${fs}" font-weight="800" letter-spacing="-2" fill="${ink}">${esc(name)}</text>
+<g transform="translate(${cx} ${cy})" fill="${fill}">${icon}</g>
+<text x="${cx}" y="${cy + r * 0.36}" text-anchor="middle" font-family="-apple-system,BlinkMacSystemFont,'Segoe UI',sans-serif" font-size="${r * 1.02}" font-weight="700" fill="${gradient ? "#FFFFFF" : markInk}">${esc(initial)}</text>
+<text x="${textX}" y="${textY}" text-anchor="${anchor}" font-family="-apple-system,BlinkMacSystemFont,'Segoe UI',sans-serif" font-size="${fs}" font-weight="700" letter-spacing="-1.5" fill="${ink}">${esc(name)}</text>
 ${subEl}
 </svg>`;
       if (path) await writeFile(path, svg, "utf8");
@@ -497,8 +505,8 @@ function draw() {
   x.fillStyle = '#14151b'; x.fillRect(0, 0, W, H);
   x.strokeStyle = 'rgba(255,255,255,.04)'; x.lineWidth = 1;
   for (let i = 0; i <= cols; i++) { x.beginPath(); x.moveTo(i * cell, 0); x.lineTo(i * cell, H); x.stroke(); x.beginPath(); x.moveTo(0, i * cell); x.lineTo(W, i * cell); x.stroke(); }
-  x.fillStyle = '#22D3EE'; x.beginPath(); x.arc((food.x + .5) * cell, (food.y + .5) * cell, cell * .34, 0, Math.PI * 2); x.fill();
-  snake.forEach((s, i) => { x.fillStyle = i === 0 ? '#7C5CFF' : 'rgba(124,92,255,.7)'; x.beginPath(); x.roundRect(s.x * cell + 2, s.y * cell + 2, cell - 4, cell - 4, 5); x.fill(); });
+  x.fillStyle = '#8FB3C7'; x.beginPath(); x.arc((food.x + .5) * cell, (food.y + .5) * cell, cell * .34, 0, Math.PI * 2); x.fill();
+  snake.forEach((s, i) => { x.fillStyle = i === 0 ? '#9C93D9' : 'rgba(124,92,255,.7)'; x.beginPath(); x.roundRect(s.x * cell + 2, s.y * cell + 2, cell - 4, cell - 4, 5); x.fill(); });
   x.fillStyle = '#fff'; x.font = 'bold 18px -apple-system, sans-serif'; x.fillText('Score ' + score, 14, 28);
   if (!alive) { x.fillStyle = 'rgba(14,15,19,.72)'; x.fillRect(0, 0, W, H); x.fillStyle = '#fff'; x.textAlign = 'center'; x.font = 'bold 32px -apple-system, sans-serif'; x.fillText('Game Over', W / 2, H / 2 - 8); x.font = '16px -apple-system, sans-serif'; x.fillText('Score ' + score + ' — press Space', W / 2, H / 2 + 26); x.textAlign = 'left'; }
 }
@@ -531,7 +539,7 @@ function reset() {
 }
 function draw() {
   x.fillStyle = '#14151b'; x.fillRect(0, 0, c.width, c.height);
-  bricks.forEach(b => { if (!b.on) return; x.fillStyle = ['#7C5CFF','#22D3EE','#F472B6','#FBBF24','#34D399'][b.hit]; x.beginPath(); x.roundRect(b.x, b.y, b.w, b.h, 4); x.fill(); });
+  bricks.forEach(b => { if (!b.on) return; x.fillStyle = ['#9C93D9','#8FB3C7','#C98A9A','#C9B27A','#86B39A'][b.hit]; x.beginPath(); x.roundRect(b.x, b.y, b.w, b.h, 4); x.fill(); });
   x.fillStyle = '#f4f5f8'; x.beginPath(); x.roundRect(paddle.x, paddle.y, paddle.w, paddle.h, 6); x.fill();
   x.beginPath(); x.arc(ball.x, ball.y, ball.r, 0, Math.PI * 2); x.fill();
   x.font = 'bold 16px -apple-system, sans-serif'; x.fillText('Score ' + score + '   Lives ' + lives, 16, 26);
@@ -595,8 +603,8 @@ function step() {
 function draw() {
   x.fillStyle = '#14151b'; x.fillRect(0, 0, c.width, c.height);
   x.setLineDash([8, 12]); x.strokeStyle = 'rgba(255,255,255,.15)'; x.beginPath(); x.moveTo(c.width / 2, 0); x.lineTo(c.width / 2, c.height); x.stroke(); x.setLineDash([]);
-  x.fillStyle = '#7C5CFF'; x.beginPath(); x.roundRect(14, py, 12, 90, 6); x.fill();
-  x.fillStyle = '#22D3EE'; x.beginPath(); x.roundRect(c.width - 26, ay, 12, 90, 6); x.fill();
+  x.fillStyle = '#9C93D9'; x.beginPath(); x.roundRect(14, py, 12, 90, 6); x.fill();
+  x.fillStyle = '#8FB3C7'; x.beginPath(); x.roundRect(c.width - 26, ay, 12, 90, 6); x.fill();
   x.fillStyle = '#fff'; x.beginPath(); x.arc(bx, by, 7, 0, Math.PI * 2); x.fill();
   x.font = 'bold 26px -apple-system, sans-serif'; x.fillStyle = 'rgba(255,255,255,.7)'; x.fillText(String(ps), c.width / 2 - 46, 40); x.fillText(String(as), c.width / 2 + 26, 40);
   if (over) { x.fillStyle = 'rgba(14,15,19,.72)'; x.fillRect(0, 0, c.width, c.height); x.fillStyle = '#fff'; x.textAlign = 'center'; x.font = 'bold 30px -apple-system, sans-serif'; x.fillText(as >= 5 ? 'CPU Wins' : 'You Win!', c.width / 2, c.height / 2 - 6); x.font = '16px -apple-system, sans-serif'; x.fillText('Press Space to play again', c.width / 2, c.height / 2 + 28); x.textAlign = 'left'; }
@@ -612,7 +620,7 @@ reset(); bx = c.width / 2; by = c.height / 2; target = c.height / 2; loop();
 function memoryGame(w, h) {
   return gameShell("Memory", "", `<div id="board" style="display:grid;grid-template-columns:repeat(4,1fr);gap:10px;width:${Math.min(440, w)}px"></div>`, `
 const board = document.getElementById('board');
-const icons = ['🚀','🎮','👾','⚡','💎','🔥','🌙','🎯'];
+const icons = ['◆','●','▲','■','★','✦','✚','◇'];
 let deck, flipped, matched, moves, lock;
 function reset() {
   deck = [...icons, ...icons].sort(() => Math.random() - .5);
