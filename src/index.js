@@ -15,9 +15,11 @@ import TurndownService from "turndown";
 import { transform as esbuildTransform } from "esbuild";
 import { Linter } from "eslint";
 import { validate as cssValidate } from "csstree-validator";
-import { writeFile } from "node:fs/promises";
+import { writeFile, mkdir } from "node:fs/promises";
+import path_ from "node:path";
+import { Resvg } from "@resvg/resvg-js";
 
-const server = new McpServer({ name: "web-dev-mcp", version: "1.1.1" });
+const server = new McpServer({ name: "web-dev-mcp", version: "1.2.0" });
 
 const text = (s) => ({ content: [{ type: "text", text: s }] });
 const fail = (s) => ({ content: [{ type: "text", text: s }], isError: true });
@@ -381,69 +383,103 @@ function codeReport(code, fixed, remaining, label) {
 // ---------- Logo & game makers ----------
 
 server.tool(
-  "make_logo",
-  "Generate a clean vector logo (SVG) from a name, shape, style and colours. Optionally writes it to a file.",
+  "make_icons",
+  "Generate an icon set or a logo. kind=icon makes a square monogram app icon (SVG + optional PNG sizes); kind=logo makes a horizontal/stacked/badge wordmark logo.",
   {
     text: z.string().describe("Brand / game name"),
-    subtitle: z.string().optional().describe("Small tagline under the name"),
+    subtitle: z.string().optional().describe("Tagline under the name (logo kind only)"),
+    kind: z.enum(["icon", "logo"]).optional().describe("Default: icon"),
     shape: z.enum(["hexagon", "circle", "shield", "rounded", "diamond"]).optional().describe("Mark shape (default rounded)"),
-    style: z.enum(["horizontal", "stacked", "badge"]).optional(),
+    style: z.enum(["horizontal", "stacked", "badge"]).optional().describe("Logo layout"),
     primary: z.string().optional().describe("Mark colour (default ink/off-white)"),
     secondary: z.string().optional().describe("Second colour, only used when gradient=true"),
     gradient: z.boolean().optional().describe("Use a gradient mark instead of a solid one (default false)"),
     background: z.enum(["dark", "light", "transparent"]).optional(),
-    path: z.string().optional().describe("Optional file path to save the SVG")
+    sizes: z.array(z.number().int().min(16).max(2048)).optional().describe("PNG sizes to render for icon kind (default 256, 512)"),
+    path: z.string().optional().describe("File path for the SVG; PNGs are written next to it as <name>-<size>.png")
   },
-  async ({ text: name, subtitle, shape, style, primary, secondary, background, gradient, path }) => {
+  async ({ text: name, subtitle, kind, shape, style, primary, secondary, background, gradient, sizes, path }) => {
     try {
+      const k = kind || "icon";
       const sh = shape || "rounded", st = style || "horizontal", bg = background || "dark";
       const p = primary || (bg === "dark" ? "#EDEDED" : "#14161A");
       const s = secondary || "#8A8F98";
-      const W = st === "stacked" || st === "badge" ? 420 : 640;
-      const H = st === "stacked" ? 420 : st === "badge" ? 420 : 240;
-      const cx = st === "horizontal" ? 120 : W / 2;
-      const cy = st === "horizontal" ? H / 2 : 150;
-      const r = sh === "rounded" ? 66 : 74;
-      const fs = st === "horizontal" ? 74 : 58;
       const esc = (x) => String(x).replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/>/g, "&gt;");
       const points = (n, rad, rot = -Math.PI / 2) => Array.from({ length: n }, (_, i) => {
         const a = rot + (i * 2 * Math.PI) / n;
         return `${(Math.cos(a) * rad).toFixed(1)},${(Math.sin(a) * rad).toFixed(1)}`;
       }).join(" ");
-      let icon = "";
-      if (sh === "hexagon") icon = `<polygon points="${points(6, r)}"/>`;
-      else if (sh === "diamond") icon = `<polygon points="${points(4, r)}"/>`;
-      else if (sh === "circle") icon = `<circle r="${r}"/>`;
-      else if (sh === "shield") icon = `<path d="M0 -${r} L${r * 0.82} -${r * 0.55} L${r * 0.7} ${r * 0.4} L0 ${r} L-${r * 0.7} ${r * 0.4} L-${r * 0.82} -${r * 0.55} Z"/>`;
-      else icon = `<rect x="-${r}" y="-${r}" width="${r * 2}" height="${r * 2}" rx="28"/>`;
+      const iconPath = (r) => {
+        if (sh === "hexagon") return `<polygon points="${points(6, r)}"/>`;
+        if (sh === "diamond") return `<polygon points="${points(4, r)}"/>`;
+        if (sh === "circle") return `<circle r="${r}"/>`;
+        if (sh === "shield") return `<path d="M0 -${r} L${r * 0.82} -${r * 0.55} L${r * 0.7} ${r * 0.4} L0 ${r} L-${r * 0.7} ${r * 0.4} L-${r * 0.82} -${r * 0.55} Z"/>`;
+        return `<rect x="-${r}" y="-${r}" width="${r * 2}" height="${r * 2}" rx="${Math.round(r * 0.42)}"/>`;
+      };
       const initial = (name.trim().match(/[A-Za-z0-9]/) || ["?"])[0].toUpperCase();
       const hex = p.replace("#", "");
       const lum = hex.length >= 6
         ? (parseInt(hex.slice(0, 2), 16) * 0.299 + parseInt(hex.slice(2, 4), 16) * 0.587 + parseInt(hex.slice(4, 6), 16) * 0.114) / 255
         : 0.5;
       const markInk = lum > 0.58 ? "#14161A" : "#FFFFFF";
-      const bgRect = bg === "transparent" ? "" : `<rect width="${W}" height="${H}" rx="28" fill="${bg === "dark" ? "#0E1014" : "#F4F4F2"}"/>`;
       const ink = bg === "light" ? "#14161A" : "#F5F5F4";
       const subInk = bg === "light" ? "#6B6F76" : "rgba(245,245,244,0.55)";
-      const textX = st === "horizontal" ? 232 : W / 2;
-      const textY = st === "horizontal" ? H / 2 + 6 : 292;
-      const anchor = st === "horizontal" ? "start" : "middle";
-      const subEl = subtitle ? `<text x="${textX}" y="${textY + 36}" text-anchor="${anchor}" font-family="-apple-system,BlinkMacSystemFont,'Segoe UI',sans-serif" font-size="18" font-weight="500" fill="${subInk}">${esc(subtitle)}</text>` : "";
       const defs = gradient
         ? `<defs><linearGradient id="g" x1="0" y1="0" x2="1" y2="1"><stop offset="0" stop-color="${p}"/><stop offset="1" stop-color="${s}"/></linearGradient></defs>`
         : "";
       const fill = gradient ? "url(#g)" : p;
-      const svg = `<svg xmlns="http://www.w3.org/2000/svg" width="${W}" height="${H}" viewBox="0 0 ${W} ${H}">
+      const markInkFinal = gradient ? "#FFFFFF" : markInk;
+      let svg, W, H;
+      if (k === "icon") {
+        W = H = 512;
+        const r = 148;
+        const bgRect = bg === "transparent" ? "" : `<rect width="512" height="512" rx="112" fill="${bg === "dark" ? "#0E1014" : "#F4F4F2"}"/>`;
+        svg = `<svg xmlns="http://www.w3.org/2000/svg" width="512" height="512" viewBox="0 0 512 512">
 ${defs}
 ${bgRect}
-<g transform="translate(${cx} ${cy})" fill="${fill}">${icon}</g>
-<text x="${cx}" y="${cy + r * 0.36}" text-anchor="middle" font-family="-apple-system,BlinkMacSystemFont,'Segoe UI',sans-serif" font-size="${r * 1.02}" font-weight="700" fill="${gradient ? "#FFFFFF" : markInk}">${esc(initial)}</text>
+<g transform="translate(256 256)" fill="${fill}">${iconPath(r)}</g>
+<text x="256" y="${256 + r * 0.36}" text-anchor="middle" font-family="-apple-system,BlinkMacSystemFont,'Segoe UI',sans-serif" font-size="${r * 1.02}" font-weight="700" fill="${markInkFinal}">${esc(initial)}</text>
+</svg>`;
+      } else {
+        W = st === "stacked" || st === "badge" ? 420 : 640;
+        H = st === "stacked" ? 420 : st === "badge" ? 420 : 240;
+        const cx = st === "horizontal" ? 120 : W / 2;
+        const cy = st === "horizontal" ? H / 2 : 150;
+        const r = sh === "rounded" ? 66 : 74;
+        const fs = st === "horizontal" ? 74 : 58;
+        const bgRect = bg === "transparent" ? "" : `<rect width="${W}" height="${H}" rx="28" fill="${bg === "dark" ? "#0E1014" : "#F4F4F2"}"/>`;
+        const textX = st === "horizontal" ? 232 : W / 2;
+        const textY = st === "horizontal" ? H / 2 + 6 : 292;
+        const anchor = st === "horizontal" ? "start" : "middle";
+        const subEl = subtitle ? `<text x="${textX}" y="${textY + 36}" text-anchor="${anchor}" font-family="-apple-system,BlinkMacSystemFont,'Segoe UI',sans-serif" font-size="18" font-weight="500" fill="${subInk}">${esc(subtitle)}</text>` : "";
+        svg = `<svg xmlns="http://www.w3.org/2000/svg" width="${W}" height="${H}" viewBox="0 0 ${W} ${H}">
+${defs}
+${bgRect}
+<g transform="translate(${cx} ${cy})" fill="${fill}">${iconPath(r)}</g>
+<text x="${cx}" y="${cy + r * 0.36}" text-anchor="middle" font-family="-apple-system,BlinkMacSystemFont,'Segoe UI',sans-serif" font-size="${r * 1.02}" font-weight="700" fill="${markInkFinal}">${esc(initial)}</text>
 <text x="${textX}" y="${textY}" text-anchor="${anchor}" font-family="-apple-system,BlinkMacSystemFont,'Segoe UI',sans-serif" font-size="${fs}" font-weight="700" letter-spacing="-1.5" fill="${ink}">${esc(name)}</text>
 ${subEl}
 </svg>`;
-      if (path) await writeFile(path, svg, "utf8");
-      return text((path ? `Saved logo to ${path}\n\n` : "") + svg);
-    } catch (e) { return fail(`Logo error: ${e.message}`); }
+      }
+      let saved = "";
+      if (path) {
+        const svgPath = path.endsWith(".svg") ? path : path + ".svg";
+        await mkdir(path_.dirname(svgPath), { recursive: true });
+        await writeFile(svgPath, svg, "utf8");
+        saved += `Saved SVG to ${svgPath}\n`;
+        if (k === "icon") {
+          const outSizes = sizes && sizes.length ? sizes : [256, 512];
+          const base = svgPath.replace(/\.svg$/i, "");
+          for (const size of outSizes) {
+            const png = new Resvg(svg, { fitTo: { mode: "width", value: size } }).render().asPng();
+            const out = `${base}-${size}.png`;
+            await writeFile(out, png);
+            saved += `Saved PNG ${size}px to ${out}\n`;
+          }
+        }
+      }
+      return text((saved ? saved + "\n" : "") + svg);
+    } catch (e) { return fail(`Icon error: ${e.message}`); }
   }
 );
 

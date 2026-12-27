@@ -44,9 +44,11 @@ const htmlFix = await call("fix_bugs", { code: "<html><body><img src='a.png'><p>
 assert.match(htmlFix, /<!DOCTYPE html>/); assert.match(htmlFix, /lang="en"/); assert.match(htmlFix, /alt=""/);
 const autoLang = await call("find_bugs", { code: "const a = 1; a == 2;", language: "auto" });
 assert.match(autoLang, /eqeqeq/);
-const logo = await call("make_logo", { text: "Pixel Forge", subtitle: "Make games", shape: "hexagon", style: "horizontal" });
+const icon = await call("make_icons", { text: "Pixel Forge", kind: "icon" });
+assert.match(icon, /^<svg xmlns/); assert.match(icon, /viewBox="0 0 512 512"/); assert.match(icon, />P</);
+const logo = await call("make_icons", { text: "Pixel Forge", subtitle: "Make games", kind: "logo", shape: "hexagon", style: "horizontal" });
 assert.match(logo, /^<svg xmlns/); assert.match(logo, /Pixel Forge/); assert.doesNotMatch(logo, /linearGradient/);
-const logoBadge = await call("make_logo", { text: "Arcade", style: "badge", background: "light", shape: "rounded", gradient: true });
+const logoBadge = await call("make_icons", { text: "Arcade", kind: "logo", style: "badge", background: "light", shape: "rounded", gradient: true });
 assert.match(logoBadge, /linearGradient/);
 assert.match(logoBadge, /Arcade/); assert.match(logoBadge, /#F4F4F2/);
 for (const game of ["snake", "breakout", "pong", "memory"]) {
